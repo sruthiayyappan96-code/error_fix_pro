@@ -1,0 +1,41 @@
+// ErrorFix Pro - Jenkins CI pipeline (works on Linux and Windows agents)
+// What it does on every push: checkout -> install -> syntax check -> tests.
+// Deployment: Streamlit Community Cloud redeploys automatically when this code reaches GitHub main.
+
+def py() { return isUnix() ? '.venv/bin/python' : '.venv\\Scripts\\python' }
+def run(cmd) { if (isUnix()) { sh cmd } else { bat cmd } }
+
+pipeline {
+    agent any
+    options { timestamps() }
+    triggers { pollSCM('H/5 * * * *') }   // check GitHub every ~5 minutes for new commits
+
+    stages {
+        stage('Checkout') {
+            steps { checkout scm }
+        }
+        stage('Setup Python env') {
+            steps {
+                script {
+                    run('python -m venv .venv')
+                    run("${py()} -m pip install --upgrade pip")
+                    // Tests only read app.py as text, so we skip the heavy AI libraries (PyTorch etc.) to keep CI fast.
+                    run("${py()} -m pip install pytest")
+                }
+            }
+        }
+        stage('Syntax check') {
+            steps { script { run("${py()} -m py_compile app.py") } }
+        }
+        stage('Run tests') {
+            steps { script { run("${py()} -m pytest -q") } }
+        }
+        stage('Deploy info') {
+            steps { echo 'CI passed. Streamlit Cloud will deploy this commit automatically from GitHub.' }
+        }
+    }
+    post {
+        success { echo 'BUILD SUCCESS ✅' }
+        failure { echo 'BUILD FAILED ❌ - open Console Output to see the error' }
+    }
+}
